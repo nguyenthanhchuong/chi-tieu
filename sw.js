@@ -6,13 +6,13 @@
 // vĩnh viễn chạy bản cũ, mọi bản sửa đẩy lên đều không tới được người dùng.
 // App này luôn cần mạng để lấy dữ liệu từ Google, nên ưu tiên mạng không làm
 // mất gì, mà lại bảo đảm người dùng luôn chạy bản mới nhất.
-const CACHE_VERSION = "chi-tieu-v40";
+const CACHE_VERSION = "chi-tieu-v41";
 const SHELL = [
   "./",
   "./index.html",
-  "./style.css?v=40",
-  "./logic.js?v=40",
-  "./app.js?v=40",
+  "./style.css?v=41",
+  "./logic.js?v=41",
+  "./app.js?v=41",
   "./manifest.json"
 ];
 
