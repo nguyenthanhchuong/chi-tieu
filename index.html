@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Sổ Chi Tiêu">
-<link rel="stylesheet" href="style.css?v=41">
+<link rel="stylesheet" href="style.css?v=42">
 </head>
 <body>
 
@@ -356,7 +356,10 @@
          mình nợ ngân hàng.<br>
          Đánh dấu <strong>Ví tài sản</strong> cho nhà, đất, xe, vàng: mua bằng
          <em>Chuyển ví</em> nên không bị trừ vào lọ, và không bị cộng vào
-         “Tiền còn” — chỉ cộng vào tài sản ròng.</p>
+         “Tiền còn” — chỉ cộng vào tài sản ròng.<br>
+         Đánh dấu <strong>Thẻ tín dụng</strong> cho ví thẻ: quẹt thẻ vẫn ghi
+         <em>Chi</em> như thường, còn trả sao kê thì ghi <em>Chuyển ví</em>
+         từ Ngân hàng sang thẻ. Nợ thẻ hiện riêng, không trừ lẫn vào “Tiền còn”.</p>
 
       <div id="caidatvi-rows"></div>
       <button type="button" class="link-btn" id="btn-them-vi">+ Thêm ví</button>
@@ -582,6 +585,7 @@
       <div class="stat-block" id="stat-by-income"></div>
       <div class="stat-block" id="stat-by-cat"></div>
       <div class="stat-block" id="stat-by-person"></div>
+      <div class="stat-block" id="stat-by-wallet"></div>
     </section>
   </div>
 
@@ -596,7 +600,7 @@
   <div class="toast" id="toast" hidden></div>
 </div>
 
-<script src="logic.js?v=41"></script>
-<script src="app.js?v=41"></script>
+<script src="logic.js?v=42"></script>
+<script src="app.js?v=42"></script>
 </body>
 </html>

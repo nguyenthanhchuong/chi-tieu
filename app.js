@@ -475,7 +475,7 @@ function initNgay() {
 
 // ===== Gọi API =====
 // Tăng mỗi lần sửa app, hiển thị ở màn hình PIN để biết máy đang chạy bản nào.
-const APP_VERSION = "41";
+const APP_VERSION = "42";
 
 // ===== Nhật ký dò lỗi =====
 // Ghi vào localStorage nên còn nguyên kể cả khi trang tự nạp lại — đây là
@@ -822,7 +822,7 @@ function render() {
 // ===== Ví / nguồn tiền =====
 // Ví trả lời "tiền đang NẰM Ở ĐÂU", lọ trả lời "tiền DÀNH CHO việc gì".
 // Một khoản chi vừa trừ lọ vừa trừ ví — hai chiều độc lập nhau.
-let caiDatVi = { ds: Logic.VI_MAC_DINH.slice(), soDuDau: {}, taiSan: {} };
+let caiDatVi = { ds: Logic.VI_MAC_DINH.slice(), soDuDau: {}, taiSan: {}, the: {} };
 let viDangChon = localStorage.getItem("ct_vi") || "";
 
 function dsVi() { return Logic.danhSachVi(caiDatVi); }
@@ -862,7 +862,10 @@ function renderVi() {
 
   // Tách hai tổng: tiền tiêu được và tài sản. Gộp lại thì dòng "Tổng các ví"
   // nói mình có hơn tỷ, trong khi đó là căn nhà.
-  const tongTien = kq.thuTu.reduce((s, v) => s + (kq.vi[v].taiSan ? 0 : kq.vi[v].con), 0);
+  const laTien = v => !kq.vi[v].taiSan && !kq.vi[v].the;
+  const tongTien = kq.thuTu.reduce((s, v) => s + (laTien(v) ? kq.vi[v].con : 0), 0);
+  const tongThe  = kq.thuTu.reduce((s, v) => s + (kq.vi[v].the ? kq.vi[v].con : 0), 0);
+  const coThe    = kq.thuTu.some(v => kq.vi[v].the);
   const tongTS   = kq.thuTu.reduce((s, v) => s + (kq.vi[v].taiSan ? kq.vi[v].con : 0), 0);
   box.innerHTML = kq.thuTu.map(v => {
     const o = kq.vi[v];
@@ -870,7 +873,7 @@ function renderVi() {
     return `
       <div class="jar">
         <div class="jar-top">
-          <span class="jar-name">${o.ten}${o.ngoaiDs ? '<span class="jar-tag">đã bỏ</span>' : ""}${o.taiSan ? '<span class="jar-tag">tài sản</span>' : ""}</span>
+          <span class="jar-name">${o.ten}${o.ngoaiDs ? '<span class="jar-tag">đã bỏ</span>' : ""}${o.taiSan ? '<span class="jar-tag">tài sản</span>' : ""}${o.the ? '<span class="jar-tag">thẻ</span>' : ""}</span>
           <span class="jar-left${am}">${formatMoney(o.con)} đ</span>
         </div>
         <div class="jar-sub">
@@ -880,10 +883,17 @@ function renderVi() {
   }).join("") + `
     <div class="jar vi-tong">
       <div class="jar-top">
-        <span class="jar-name">${tongTS ? "Tổng tiền trong ví" : "Tổng các ví"}</span>
+        <span class="jar-name">${(tongTS || coThe) ? "Tổng tiền trong ví" : "Tổng các ví"}</span>
         <span class="jar-left${tongTien < 0 ? " am" : ""}">${formatMoney(tongTien)} đ</span>
       </div>
-    </div>` + (tongTS ? `
+    </div>` + (coThe ? `
+    <div class="jar vi-tong">
+      <div class="jar-top">
+        <span class="jar-name">Nợ thẻ</span>
+        <span class="jar-left${tongThe < 0 ? " am" : ""}">${formatMoney(tongThe)} đ</span>
+      </div>
+      <div class="jar-sub">phần thẻ ghi ở sổ này · trả hết thì còn ${formatMoney(tongTien + tongThe)} đ</div>
+    </div>` : "") + (tongTS ? `
     <div class="jar vi-tong">
       <div class="jar-top">
         <span class="jar-name">Tổng ví tài sản</span>
@@ -967,7 +977,8 @@ function dongViDangHien() {
   return [...$("caidatvi-rows").querySelectorAll(".vi-nhap")].map(d => ({
     ten: d.querySelector(".vi-ten").value,
     dau: Logic.parseAmountCoAm(d.querySelector(".vi-dau").value),
-    ts: !!(d.querySelector(".vi-tschk") || {}).checked
+    ts: !!(d.querySelector(".vi-tschk") || {}).checked,
+    th: !!(d.querySelector(".vi-thechk") || {}).checked
   }));
 }
 
@@ -975,7 +986,8 @@ function moHopCaiDatVi() {
   veDongCaiDatVi(dsVi().map(v => ({
     ten: v,
     dau: caiDatVi.soDuDau[v] || 0,
-    ts: !!(caiDatVi.taiSan || {})[v]
+    ts: !!(caiDatVi.taiSan || {})[v],
+    th: !!(caiDatVi.the || {})[v]
   })));
   $("caidatvi-error").hidden = true;
   $("caidatvi-sheet").hidden = false;
@@ -994,6 +1006,10 @@ function veDongCaiDatVi(ds) {
         <input type="checkbox" class="vi-tschk"${o.ts ? " checked" : ""}>
         <span>Ví tài sản (nhà, đất, xe…) — không tính vào “Tiền còn”</span>
       </label>
+      <label class="vi-ts">
+        <input type="checkbox" class="vi-thechk"${o.th ? " checked" : ""}>
+        <span>Thẻ tín dụng — số âm là nợ thẻ, không tính vào “Tiền còn”</span>
+      </label>
     </div>`).join("");
 
   box.querySelectorAll(".vi-dau").forEach(o => {
@@ -1005,6 +1021,12 @@ function veDongCaiDatVi(ds) {
       o.value = n ? formatMoney(n) : (am ? "-" : "");
     });
   });
+  // Một ví không thể vừa là tài sản vừa là thẻ nợ: tích cái này thì bỏ cái kia.
+  box.querySelectorAll(".vi-nhap").forEach(d => {
+    const ts = d.querySelector(".vi-tschk"), th = d.querySelector(".vi-thechk");
+    ts.addEventListener("change", () => { if (ts.checked) th.checked = false; });
+    th.addEventListener("change", () => { if (th.checked) ts.checked = false; });
+  });
   box.querySelectorAll(".vi-xoa").forEach(b => {
     b.addEventListener("click", () => b.closest(".vi-nhap").remove());
   });
@@ -1014,6 +1036,7 @@ async function luuCaiDatVi() {
   const ds = [];
   const soDuDau = {};
   const taiSan = {};
+  const the = {};
   $("caidatvi-rows").querySelectorAll(".vi-nhap").forEach(d => {
     const ten = d.querySelector(".vi-ten").value.trim();
     if (!ten || ds.includes(ten)) return;
@@ -1023,6 +1046,8 @@ async function luuCaiDatVi() {
     if (n) soDuDau[ten] = n;
     const ts = d.querySelector(".vi-tschk");
     if (ts && ts.checked) taiSan[ten] = true;
+    const th = d.querySelector(".vi-thechk");
+    if (th && th.checked && !taiSan[ten]) the[ten] = true;
   });
 
   if (!ds.length) {
@@ -1035,7 +1060,7 @@ async function luuCaiDatVi() {
   nut.disabled = true;
   nut.textContent = "Đang lưu…";
   try {
-    const moi = { ds, soDuDau, taiSan };
+    const moi = { ds, soDuDau, taiSan, the };
     await callApi("setSettings", { settings: { vi: moi } }, { retries: 2 });
     caiDatVi = moi;
     $("caidatvi-sheet").hidden = true;
@@ -1333,7 +1358,7 @@ function initVi() {
   if ($("caidatvi-ok")) $("caidatvi-ok").addEventListener("click", luuCaiDatVi);
   if ($("btn-them-vi")) {
     $("btn-them-vi").addEventListener("click", () => {
-      veDongCaiDatVi(dongViDangHien().concat([{ ten: "", dau: 0, ts: false }]));
+      veDongCaiDatVi(dongViDangHien().concat([{ ten: "", dau: 0, ts: false, th: false }]));
     });
   }
 }
@@ -2153,7 +2178,7 @@ function renderHienTai() {
   // mà đếm vào thì câu "trong 4 ví" là nói dối.
   const viDung = t.thuTuVi.filter(v => {
     const o = t.vi[v];
-    if (o.taiSan) return false;
+    if (o.taiSan || o.the) return false;
     return o.con !== 0 || o.thu || o.chi || o.den || o.di || o.soDuDau;
   }).length;
 
@@ -2167,6 +2192,14 @@ function renderHienTai() {
     viDung ? `đang nằm trong ${viDung} ví` : "chưa có ví nào có tiền",
     t.tienCon, t.tienCon < 0 ? "am" : "con", "tab-btn-vi"
   );
+
+  if (t.coThe) {
+    html += hangHienTai(
+      "Nợ thẻ tín dụng",
+      `phần thẻ ghi ở sổ này, chưa trả sao kê · trả hết thì Tiền còn thành ${t.sauKhiTraThe < 0 ? "−" : ""}${formatMoney(Math.abs(t.sauKhiTraThe))} đ`,
+      -t.noThe, t.noThe > 0 ? "am" : "con", "tab-btn-vi"
+    );
+  }
 
   if (t.taiSanKhac) {
     html += hangHienTai(
@@ -2246,7 +2279,7 @@ function renderStats() {
   $("stat-next").disabled = statOffset >= 0;   // không cho xem tương lai
 
   const kq = Logic.tongHopKy(
-    tatCaKhoan(), Logic.ngayKey(dau), Logic.ngayKey(cuoi), PAYERS
+    tatCaKhoan(), Logic.ngayKey(dau), Logic.ngayKey(cuoi), PAYERS, caiDatVi
   );
 
   $("stat-summary").innerHTML =
@@ -2264,6 +2297,17 @@ function renderStats() {
   veThanh($("stat-by-income"), "Thu theo nguồn", kq.theoNguonThu, "thu", "nguonThu");
   veThanh($("stat-by-cat"), "Chi theo danh mục", kq.theoDanhMuc, "chi", "danhMucChi");
   veThanh($("stat-by-person"), "Chi theo người", kq.theoNguoi, "chi", "nguoiChi");
+  veThanh($("stat-by-wallet"), "Chi theo nguồn tiền", kq.theoNguonTien.map(h => ({
+    ten: h.ten, tien: h.tien
+  })), "chi", null);
+  // Chi bằng thẻ là tiền mượn: đã tiêu nhưng chưa trả. Nói rõ để khỏi nhầm
+  // với tiền thật đã ra khỏi ví.
+  if (kq.chiBangThe > 0 && kq.tongChi > 0) {
+    const pct = Math.round((kq.chiBangThe / kq.tongChi) * 100);
+    $("stat-by-wallet").insertAdjacentHTML("beforeend",
+      `<p class="hn-chu">Trong kỳ này có ${formatMoney(kq.chiBangThe)} đ (${pct}%) chi
+       bằng thẻ: đã tiêu nhưng chưa trả sao kê.</p>`);
+  }
 }
 
 // ===== Màn hình sáu lọ =====
@@ -2882,7 +2926,7 @@ async function napCaiDat() {
     }
     if (s.vi && typeof s.vi === "object") {
       caiDatVi = { ds: Logic.danhSachVi(s.vi), soDuDau: s.vi.soDuDau || {},
-                   taiSan: s.vi.taiSan || {} };
+                   taiSan: s.vi.taiSan || {}, the: s.vi.the || {} };
       renderChipVi();
     }
     if (Array.isArray(s.tietKiem)) {

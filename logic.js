@@ -550,7 +550,7 @@ const Logic = (function () {
 
   // Gộp số liệu một kỳ. Trả về tổng thu, tổng chi, còn lại và
   // phần chi tách theo danh mục và theo người, đã xếp từ lớn xuống nhỏ.
-  function tongHopKy(khoan, tuNgay, denNgay, dsNguoi) {
+  function tongHopKy(khoan, tuNgay, denNgay, dsNguoi, caiDatVi) {
     const trongKy = (khoan || []).filter(e => trongKhoang(e && e.date, tuNgay, denNgay));
     const khoanThu = trongKy.filter(laKhoanThu);
     // Lệnh chuyển lọ KHÔNG phải khoản chi: tiền chỉ đổi chỗ giữa hai lọ.
@@ -591,11 +591,27 @@ const Logic = (function () {
       .filter(h => h.tien > 0)
       .sort((a, b) => b.tien - a.tien);
 
+    // Chi theo NGUỒN TIỀN (ví): cùng khoản chi, nhìn theo tiền đi ra từ đâu.
+    // Khoản chi bằng thẻ là tiền mượn: đã tiêu nhưng chưa trả sao kê.
+    const gomVi = {};
+    let chiBangThe = 0;
+    khoanChi.forEach(e => {
+      const k = (e && e.wallet) || "Chưa gán ví";
+      const t = Number(e.amount) || 0;
+      gomVi[k] = (gomVi[k] || 0) + t;
+      if (e && e.wallet && laViThe(caiDatVi, e.wallet)) chiBangThe += t;
+    });
+    const theoNguonTien = Object.keys(gomVi)
+      .map(k => ({ ten: k, tien: gomVi[k], the: laViThe(caiDatVi, k) }))
+      .sort((a, b) => b.tien - a.tien);
+
     return {
       soKhoan: trongKy.length,
       tongThu,
       tongChi,
       conLai: tongThu - tongChi,
+      chiBangThe,
+      theoNguonTien,
       theoDanhMuc,
       theoNguoi,
       theoNguonThu,
@@ -642,6 +658,16 @@ const Logic = (function () {
     return !!m[ten];
   }
 
+  // Ví THẺ TÍN DỤNG: số dư âm là tiền mượn ngân hàng, không phải tiền của mình.
+  // Quẹt thẻ ghi bằng Chi như thường (trừ lọ ngay lúc tiêu). Trả sao kê ghi bằng
+  // Chuyển ví Ngân hàng → Thẻ (không đụng lọ), nên chi không bị tính hai lần.
+  // Ví này KHÔNG được cộng vào "Tiền còn": nợ thẻ trừ lẫn vào tiền mặt thì
+  // không còn biết mình có bao nhiêu để tiêu. Nó hiện riêng thành "Nợ thẻ".
+  function laViThe(caiDatVi, ten) {
+    const m = (caiDatVi && caiDatVi.the) || {};
+    return !!m[ten];
+  }
+
   // Số dư từng ví = số dư đầu + thu vào − chi ra + chuyển đến − chuyển đi.
   // Cộng dồn từ đầu sổ, không theo tháng: ví là số dư thực tại một thời điểm.
   // Khoản chuyển LỌ không đụng tới ví (tiền vẫn nằm nguyên chỗ cũ).
@@ -685,6 +711,7 @@ const Logic = (function () {
       const o = kq[v];
       o.con = o.soDuDau + o.thu - o.chi + o.den - o.di;
       o.taiSan = laViTaiSan(caiDatVi, v);
+      o.the = !o.taiSan && laViThe(caiDatVi, v);
     });
     return { vi: kq, thuTu: Object.keys(kq), chuaGanVi };
   }
@@ -816,10 +843,17 @@ const Logic = (function () {
     const vi = soDuCacVi(khoan, caiDatVi);
     // Ví tài sản KHÔNG vào "Tiền còn". Gộp chung thì nhìn vào sẽ tưởng đang
     // có hơn tỷ tiền mặt trong khi đó là căn nhà, không rút ra tiêu được.
-    let tienCon = 0, taiSanKhac = 0;
+    // Ví thẻ cũng tách riêng: số dư âm của nó là nợ thẻ (noThe dương = đang nợ).
+    let tienCon = 0, taiSanKhac = 0, noThe = 0, coThe = false;
     Object.keys(vi.vi).forEach(k => {
-      const n = Number(vi.vi[k].con) || 0;
-      if (vi.vi[k].taiSan) taiSanKhac += n; else tienCon += n;
+      const o = vi.vi[k];
+      const n = Number(o.con) || 0;
+      if (o.taiSan) taiSanKhac += n;
+      else if (o.the) {
+        noThe -= n;
+        if (n !== 0 || o.thu || o.chi || o.den || o.di || o.soDuDau) coThe = true;
+      }
+      else tienCon += n;
     });
 
     const dsNo = soDuNo(khoan);
@@ -829,11 +863,15 @@ const Logic = (function () {
 
     // Gộp mọi thứ là tiền: trong ví + đang gửi + người ta sẽ trả mình,
     // trừ đi phần mình sẽ phải trả người ta.
-    const rong = tienCon + taiSanKhac + tk.tongGoc + no.hoNoMinh - no.minhNoHo;
+    const rong = tienCon + taiSanKhac - noThe + tk.tongGoc + no.hoNoMinh - no.minhNoHo;
 
     return {
       tienCon,
       taiSanKhac,
+      noThe,
+      coThe,
+      // Trả hết thẻ thì "Tiền còn" thành bao nhiêu: để biết lọ còn dư là dư thật.
+      sauKhiTraThe: tienCon - noThe,
       vi: vi.vi,
       thuTuVi: vi.thuTu,
       chuaGanVi: vi.chuaGanVi,
@@ -1180,7 +1218,7 @@ const Logic = (function () {
     LOAI_NO, laKhoanNo, noLamTienRa, soDuNo, tomTatNo,
     NGUONG_SAP_DAO_HAN, themThang, ngayDaoHan, soNgayConLai,
     laiDuKien, trangThaiTietKiem, tomTatTietKiem, tinhHinhHienTai,
-    VI_MAC_DINH, danhSachVi, soDuCacVi, kiemTraChuyenVi, laViTaiSan,
+    VI_MAC_DINH, danhSachVi, soDuCacVi, kiemTraChuyenVi, laViTaiSan, laViThe,
     khoangKy, nhanKy, trongKhoang, tongHopKy, friendlyError,
     // Sáu chiếc lọ
     LOS, LO_MAC_DINH_NHAN_DU, timLo, tiLeMacDinh, doanLo,

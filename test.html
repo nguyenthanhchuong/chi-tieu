@@ -1964,6 +1964,103 @@ test("viết hoa KHÔNG làm tách nhóm gợi ý nội dung", () => {
        Logic.khoaNoiDung("cà phê"));
 });
 
+nhom("Ví thẻ tín dụng");
+
+// Quẹt thẻ 2tr, tiêu tiền thật 500k, rồi trả sao kê 2tr từ ngân hàng.
+function soMauThe(kemTraThe) {
+  const ds = [
+    { id: "2100000000001-1", date: "2026-04-10", type: "Chi", category: "Mua sắm",
+      jar: "NEC", amount: 2000000, wallet: "Thẻ", note: "Quẹt thẻ" },
+    { id: "2100000000002-2", date: "2026-04-11", type: "Chi", category: "Ăn uống",
+      jar: "NEC", amount: 500000, wallet: "Ngân hàng", note: "Tiền thật" }
+  ];
+  if (kemTraThe) ds.push(
+    { id: "2100000000003-3", date: "2026-04-20", type: "Chuyển ví",
+      amount: 2000000, wallet: "Ngân hàng", walletTo: "Thẻ", note: "Trả sao kê" });
+  return ds;
+}
+function cfgThe(danhDau) {
+  return {
+    ds: ["Ngân hàng", "Thẻ"],
+    soDuDau: { "Ngân hàng": 10000000 },
+    the: danhDau ? { "Thẻ": true } : {}
+  };
+}
+
+test("laViThe chịu được cấu hình thiếu hoặc rỗng", () => {
+  bang(Logic.laViThe(null, "Thẻ"), false, "cấu hình null");
+  bang(Logic.laViThe({}, "Thẻ"), false, "không có khoá the");
+  bang(Logic.laViThe(cfgThe(false), "Thẻ"), false, "chưa đánh dấu");
+  bang(Logic.laViThe(cfgThe(true), "Thẻ"), true, "đã đánh dấu");
+  bang(Logic.laViThe(cfgThe(true), "Ngân hàng"), false, "ví thường");
+});
+
+test("quẹt thẻ: ví thẻ âm, Tiền còn không bị kéo xuống, nợ thẻ hiện riêng", () => {
+  const t = Logic.tinhHinhHienTai(soMauThe(false), cfgThe(true), []);
+  bang(t.vi["Thẻ"].con, -2000000, "ví thẻ âm đúng số quẹt");
+  bang(t.vi["Thẻ"].the, true, "cờ thẻ");
+  bang(t.tienCon, 9500000, "Tiền còn chỉ là ngân hàng: 10tr − 500k");
+  bang(t.noThe, 2000000, "nợ thẻ là số dương");
+  bang(t.coThe, true, "có ví thẻ đang dùng");
+  bang(t.sauKhiTraThe, 7500000, "trả hết thẻ thì còn 7,5tr");
+  bang(t.rong, 7500000, "tài sản ròng đã trừ nợ thẻ");
+});
+
+test("quẹt thẻ trừ lọ NGAY, và trả sao kê KHÔNG trừ lọ lần nữa", () => {
+  const truoc = Logic.soDuCacLo(soMauThe(false), "2026-04", null, {});
+  const sau   = Logic.soDuCacLo(soMauThe(true),  "2026-04", null, {});
+  bang(truoc.NEC.ra, 2500000, "2tr quẹt thẻ + 500k tiền thật");
+  bang(sau.NEC.ra, 2500000, "trả sao kê là Chuyển ví nên không tính thêm");
+  const kq = Logic.tongHopKy(soMauThe(true), "2026-04-01", "2026-04-30", [], cfgThe(true));
+  bang(kq.tongChi, 2500000, "báo cáo chi không bị tính đôi");
+});
+
+test("trả sao kê: nợ thẻ về 0, tài sản ròng KHÔNG đổi", () => {
+  const t = Logic.tinhHinhHienTai(soMauThe(true), cfgThe(true), []);
+  bang(t.vi["Thẻ"].con, 0, "thẻ về 0");
+  bang(t.noThe, 0, "hết nợ thẻ");
+  bang(t.tienCon, 7500000, "tiền ngân hàng giảm đúng bằng số đã trả");
+  bang(t.rong, 7500000, "trả nợ chỉ đổi chỗ, không làm giàu hay nghèo đi");
+});
+
+test("ĐỐI CHỨNG: bỏ cờ thẻ thì nợ thẻ chui vào Tiền còn", () => {
+  const t = Logic.tinhHinhHienTai(soMauThe(false), cfgThe(false), []);
+  bang(t.tienCon, 7500000, "gộp chung — không biết còn bao nhiêu để tiêu");
+  bang(t.noThe, 0, "không có gì được tách ra");
+  bang(t.rong, 7500000, "cờ chỉ đổi cách chia, tài sản ròng không đổi");
+});
+
+test("chi theo nguồn tiền: tách phần chi bằng thẻ", () => {
+  const kq = Logic.tongHopKy(soMauThe(true), "2026-04-01", "2026-04-30", [], cfgThe(true));
+  bang(kq.chiBangThe, 2000000, "phần chi bằng thẻ");
+  const the = kq.theoNguonTien.find(h => h.ten === "Thẻ");
+  const nh  = kq.theoNguonTien.find(h => h.ten === "Ngân hàng");
+  bang(the.tien, 2000000, "Thẻ");
+  bang(the.the, true, "đánh dấu là thẻ");
+  bang(nh.tien, 500000, "Ngân hàng");
+  bang(nh.the, false);
+  bang(kq.theoNguonTien.length, 2, "Chuyển ví trả sao kê không thành nguồn chi");
+  // Gọi kiểu cũ, không truyền cấu hình: không được vỡ.
+  const cu = Logic.tongHopKy(soMauThe(true), "2026-04-01", "2026-04-30", []);
+  bang(cu.chiBangThe, 0, "không biết ví nào là thẻ thì không tách");
+  bang(cu.tongChi, 2500000);
+});
+
+test("ví vừa là tài sản vừa là thẻ: tài sản thắng, không đếm hai lần", () => {
+  const cfg = { ds: ["Ngân hàng", "Thẻ"], soDuDau: {}, taiSan: { "Thẻ": true }, the: { "Thẻ": true } };
+  const t = Logic.tinhHinhHienTai(soMauThe(false), cfg, []);
+  bang(t.vi["Thẻ"].the, false, "không phải thẻ");
+  bang(t.noThe, 0);
+});
+
+test("cấu hình ví kiểu cũ (chưa có khoá the) chạy y như trước", () => {
+  const cu = { ds: ["Ngân hàng", "Thẻ"], soDuDau: { "Ngân hàng": 10000000 } };
+  const t = Logic.tinhHinhHienTai(soMauThe(false), cu, []);
+  bang(t.tienCon, 7500000);
+  bang(t.noThe, 0);
+  bang(t.coThe, false);
+});
+
 (function veKetQua() {
   const dat = ketQua.filter(k => k.dat).length;
   const hong = ketQua.length - dat;
