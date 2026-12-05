@@ -1379,3 +1379,11 @@ body {
 }
 .nenlo-kieu { font-size: 11px; color: var(--muted); font-weight: 400; }
 .nenlo-nhap .nenlo-so { width: 100%; }
+
+/* Ngày chốt sao kê và hạn trả của ví thẻ: hai ô nằm chung một dòng. */
+.vi-ky { flex-basis: 100%; display: flex; gap: 6px; }
+.vi-ky[hidden] { display: none; }
+.vi-ky input { flex: 1; min-width: 0; }
+
+/* Còn 3 ngày trở xuống (hoặc quá hạn): viền đỏ để khỏi bỏ sót. */
+.hn-hang.hn-han-gan { box-shadow: inset 0 0 0 1.5px var(--danger); }

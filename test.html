@@ -2061,6 +2061,99 @@ test("cấu hình ví kiểu cũ (chưa có khoá the) chạy y như trước", 
   bang(t.coThe, false);
 });
 
+nhom("Hạn thanh toán thẻ");
+
+function cfgHan(chot, han) {
+  return {
+    ds: ["Ngân hàng", "Thẻ"],
+    soDuDau: { "Ngân hàng": 10000000 },
+    the: { "Thẻ": true },
+    ky: { "Thẻ": { chot, han } }
+  };
+}
+function chiThe(ngay, tien) {
+  return { id: "h" + ngay + tien, date: ngay, type: "Chi", category: "Mua sắm",
+           jar: "NEC", amount: tien, wallet: "Thẻ" };
+}
+
+test("kỳ sao kê: chốt 15, hạn 5 — hạn rơi sang tháng sau", () => {
+  const k = Logic.kyTheGanNhat(15, 5, "2026-12-20");
+  bang(k.chot, "2026-12-15", "đã chốt hôm 15/12");
+  bang(k.han, "2027-01-05", "hạn 5/1 năm sau");
+  bang(k.conNgay, 16, "còn 16 ngày");
+});
+
+test("chưa tới ngày chốt tháng này thì kỳ gần nhất là tháng trước", () => {
+  const k = Logic.kyTheGanNhat(15, 5, "2026-12-10");
+  bang(k.chot, "2026-11-15");
+  bang(k.han, "2026-12-05");
+  bang(k.conNgay, -5, "đã quá hạn 5 ngày");
+});
+
+test("đúng ngày chốt thì sao kê đó đã chốt", () => {
+  const k = Logic.kyTheGanNhat(15, 5, "2026-12-15");
+  bang(k.chot, "2026-12-15");
+  bang(Logic.kyTheGanNhat(15, 5, "2026-12-05").conNgay, 0, "đúng ngày hạn thì còn 0 ngày");
+});
+
+test("hạn trả lớn hơn ngày chốt: cùng tháng", () => {
+  const k = Logic.kyTheGanNhat(5, 25, "2026-12-10");
+  bang(k.chot, "2026-12-05");
+  bang(k.han, "2026-12-25");
+});
+
+test("chốt ngày 31 gặp tháng ngắn thì lùi về ngày cuối tháng", () => {
+  bang(Logic.kyTheGanNhat(31, 10, "2026-03-10").chot, "2026-02-28", "tháng 2");
+  bang(Logic.kyTheGanNhat(31, 10, "2026-05-10").chot, "2026-04-30", "tháng 4");
+  bang(Logic.kyTheGanNhat(31, 10, "2028-03-10").chot, "2028-02-29", "năm nhuận");
+});
+
+test("tách nợ thẻ: quẹt trước ngày chốt là đã chốt, quẹt sau là chưa chốt", () => {
+  const ds = [chiThe("2026-11-10", 2000000), chiThe("2026-11-20", 700000)];
+  const kq = Logic.hanThanhToanThe(ds, cfgHan(15, 5), "2026-11-25");
+  bang(kq.length, 1);
+  bang(kq[0].noHienTai, 2700000, "tổng nợ");
+  bang(kq[0].daChot, 2000000, "sao kê đã chốt");
+  bang(kq[0].chuaChot, 700000, "quẹt sau ngày chốt");
+  bang(kq[0].chot, "2026-11-15");
+});
+
+test("trả sao kê xong thì phần đã chốt về 0, phần chưa chốt giữ nguyên", () => {
+  const ds = [chiThe("2026-11-10", 2000000), chiThe("2026-11-20", 700000),
+    { id: "tra1", date: "2026-11-22", type: "Chuyển ví", amount: 2000000,
+      wallet: "Ngân hàng", walletTo: "Thẻ" }];
+  const kq = Logic.hanThanhToanThe(ds, cfgHan(15, 5), "2026-11-25")[0];
+  bang(kq.noHienTai, 700000);
+  bang(kq.daChot, 0, "đã trả hết sao kê");
+  bang(kq.chuaChot, 700000, "chưa tới kỳ trả");
+});
+
+test("trả một phần sao kê thì phần còn nợ vẫn là đã chốt", () => {
+  const ds = [chiThe("2026-11-10", 2000000), chiThe("2026-11-20", 700000),
+    { id: "tra2", date: "2026-11-22", type: "Chuyển ví", amount: 500000,
+      wallet: "Ngân hàng", walletTo: "Thẻ" }];
+  const kq = Logic.hanThanhToanThe(ds, cfgHan(15, 5), "2026-11-25")[0];
+  bang(kq.noHienTai, 2200000);
+  bang(kq.daChot, 1500000, "sao kê còn thiếu 1,5tr");
+  bang(kq.chuaChot, 700000);
+});
+
+test("thẻ chưa khai báo ngày, hoặc ngày không hợp lệ, thì không có dòng hạn", () => {
+  const ds = [chiThe("2026-11-10", 2000000)];
+  const khong = { ds: ["Ngân hàng", "Thẻ"], soDuDau: {}, the: { "Thẻ": true } };
+  bang(Logic.hanThanhToanThe(ds, khong, "2026-11-25").length, 0, "chưa khai báo");
+  bang(Logic.hanThanhToanThe(ds, cfgHan(0, 5), "2026-11-25").length, 0, "chốt = 0");
+  bang(Logic.hanThanhToanThe(ds, cfgHan(15, 32), "2026-11-25").length, 0, "hạn = 32");
+  bang(Logic.hanThanhToanThe(ds, null, "2026-11-25").length, 0, "cấu hình null");
+});
+
+test("có ngày nhưng ví không còn là thẻ thì bỏ qua, không báo nhầm", () => {
+  const ds = [chiThe("2026-11-10", 2000000)];
+  const cfg = cfgHan(15, 5);
+  cfg.the = {};
+  bang(Logic.hanThanhToanThe(ds, cfg, "2026-11-25").length, 0);
+});
+
 (function veKetQua() {
   const dat = ketQua.filter(k => k.dat).length;
   const hong = ketQua.length - dat;

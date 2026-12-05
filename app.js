@@ -475,7 +475,7 @@ function initNgay() {
 
 // ===== Gọi API =====
 // Tăng mỗi lần sửa app, hiển thị ở màn hình PIN để biết máy đang chạy bản nào.
-const APP_VERSION = "42";
+const APP_VERSION = "43";
 
 // ===== Nhật ký dò lỗi =====
 // Ghi vào localStorage nên còn nguyên kể cả khi trang tự nạp lại — đây là
@@ -822,7 +822,7 @@ function render() {
 // ===== Ví / nguồn tiền =====
 // Ví trả lời "tiền đang NẰM Ở ĐÂU", lọ trả lời "tiền DÀNH CHO việc gì".
 // Một khoản chi vừa trừ lọ vừa trừ ví — hai chiều độc lập nhau.
-let caiDatVi = { ds: Logic.VI_MAC_DINH.slice(), soDuDau: {}, taiSan: {}, the: {} };
+let caiDatVi = { ds: Logic.VI_MAC_DINH.slice(), soDuDau: {}, taiSan: {}, the: {}, ky: {} };
 let viDangChon = localStorage.getItem("ct_vi") || "";
 
 function dsVi() { return Logic.danhSachVi(caiDatVi); }
@@ -978,7 +978,9 @@ function dongViDangHien() {
     ten: d.querySelector(".vi-ten").value,
     dau: Logic.parseAmountCoAm(d.querySelector(".vi-dau").value),
     ts: !!(d.querySelector(".vi-tschk") || {}).checked,
-    th: !!(d.querySelector(".vi-thechk") || {}).checked
+    th: !!(d.querySelector(".vi-thechk") || {}).checked,
+    ch: (d.querySelector(".vi-chot") || {}).value || "",
+    ha: (d.querySelector(".vi-han") || {}).value || ""
   }));
 }
 
@@ -987,7 +989,9 @@ function moHopCaiDatVi() {
     ten: v,
     dau: caiDatVi.soDuDau[v] || 0,
     ts: !!(caiDatVi.taiSan || {})[v],
-    th: !!(caiDatVi.the || {})[v]
+    th: !!(caiDatVi.the || {})[v],
+    ch: ((caiDatVi.ky || {})[v] || {}).chot || "",
+    ha: ((caiDatVi.ky || {})[v] || {}).han || ""
   })));
   $("caidatvi-error").hidden = true;
   $("caidatvi-sheet").hidden = false;
@@ -1010,6 +1014,12 @@ function veDongCaiDatVi(ds) {
         <input type="checkbox" class="vi-thechk"${o.th ? " checked" : ""}>
         <span>Thẻ tín dụng — số âm là nợ thẻ, không tính vào “Tiền còn”</span>
       </label>
+      <div class="vi-ky"${o.th ? "" : " hidden"}>
+        <input type="text" class="note-input vi-chot" inputmode="numeric" maxlength="2"
+               placeholder="Ngày chốt (1-31)" value="${thoatHtml(String(o.ch || ""))}">
+        <input type="text" class="note-input vi-han" inputmode="numeric" maxlength="2"
+               placeholder="Hạn trả (1-31)" value="${thoatHtml(String(o.ha || ""))}">
+      </div>
     </div>`).join("");
 
   box.querySelectorAll(".vi-dau").forEach(o => {
@@ -1024,8 +1034,14 @@ function veDongCaiDatVi(ds) {
   // Một ví không thể vừa là tài sản vừa là thẻ nợ: tích cái này thì bỏ cái kia.
   box.querySelectorAll(".vi-nhap").forEach(d => {
     const ts = d.querySelector(".vi-tschk"), th = d.querySelector(".vi-thechk");
-    ts.addEventListener("change", () => { if (ts.checked) th.checked = false; });
-    th.addEventListener("change", () => { if (th.checked) ts.checked = false; });
+    const ky = d.querySelector(".vi-ky");
+    const capNhat = () => { ky.hidden = !th.checked; };
+    ts.addEventListener("change", () => { if (ts.checked) th.checked = false; capNhat(); });
+    th.addEventListener("change", () => { if (th.checked) ts.checked = false; capNhat(); });
+    // Chỉ nhận chữ số: ngày chốt gõ "15/" hay "mười lăm" đều vô nghĩa.
+    d.querySelectorAll(".vi-chot, .vi-han").forEach(o => {
+      o.addEventListener("input", () => { o.value = o.value.replace(/\D/g, ""); });
+    });
   });
   box.querySelectorAll(".vi-xoa").forEach(b => {
     b.addEventListener("click", () => b.closest(".vi-nhap").remove());
@@ -1037,6 +1053,8 @@ async function luuCaiDatVi() {
   const soDuDau = {};
   const taiSan = {};
   const the = {};
+  const ky = {};
+  let loiKy = "";
   $("caidatvi-rows").querySelectorAll(".vi-nhap").forEach(d => {
     const ten = d.querySelector(".vi-ten").value.trim();
     if (!ten || ds.includes(ten)) return;
@@ -1048,7 +1066,22 @@ async function luuCaiDatVi() {
     if (ts && ts.checked) taiSan[ten] = true;
     const th = d.querySelector(".vi-thechk");
     if (th && th.checked && !taiSan[ten]) the[ten] = true;
+    if (the[ten]) {
+      const sc = (d.querySelector(".vi-chot") || {}).value || "";
+      const sh = (d.querySelector(".vi-han") || {}).value || "";
+      if (sc.trim() || sh.trim()) {
+        const c = parseInt(sc, 10), h = parseInt(sh, 10);
+        if (c >= 1 && c <= 31 && h >= 1 && h <= 31) ky[ten] = { chot: c, han: h };
+        else if (!loiKy) loiKy = ten;
+      }
+    }
   });
+
+  if (loiKy) {
+    $("caidatvi-error").textContent = `Thẻ “${loiKy}”: nhập đủ cả ngày chốt và hạn trả, mỗi số từ 1 đến 31.`;
+    $("caidatvi-error").hidden = false;
+    return;
+  }
 
   if (!ds.length) {
     $("caidatvi-error").textContent = "Cần ít nhất một ví.";
@@ -1060,7 +1093,7 @@ async function luuCaiDatVi() {
   nut.disabled = true;
   nut.textContent = "Đang lưu…";
   try {
-    const moi = { ds, soDuDau, taiSan, the };
+    const moi = { ds, soDuDau, taiSan, the, ky };
     await callApi("setSettings", { settings: { vi: moi } }, { retries: 2 });
     caiDatVi = moi;
     $("caidatvi-sheet").hidden = true;
@@ -1358,7 +1391,7 @@ function initVi() {
   if ($("caidatvi-ok")) $("caidatvi-ok").addEventListener("click", luuCaiDatVi);
   if ($("btn-them-vi")) {
     $("btn-them-vi").addEventListener("click", () => {
-      veDongCaiDatVi(dongViDangHien().concat([{ ten: "", dau: 0, ts: false, th: false }]));
+      veDongCaiDatVi(dongViDangHien().concat([{ ten: "", dau: 0, ts: false, th: false, ch: "", ha: "" }]));
     });
   }
 }
@@ -2201,6 +2234,25 @@ function renderHienTai() {
     );
   }
 
+  // Hạn trả từng thẻ: chỉ hiện ở thẻ đã khai báo ngày chốt và hạn trả.
+  Logic.hanThanhToanThe(tatCaKhoan(), caiDatVi, ngayHomNay()).forEach(h => {
+    const dm = s => s.slice(8) + "/" + s.slice(5, 7);
+    let phu, lop = "";
+    if (h.noHienTai <= 0) {
+      phu = `sao kê chốt ${dm(h.chot)} · thẻ không còn nợ`;
+    } else if (h.daChot <= 0) {
+      phu = `sao kê chốt ${dm(h.chot)} đã trả xong · kỳ sau phải trả ${formatMoney(h.chuaChot)} đ`;
+    } else {
+      const con = h.conNgay < 0 ? `quá hạn ${-h.conNgay} ngày`
+        : h.conNgay === 0 ? "hạn là hôm nay" : `còn ${h.conNgay} ngày`;
+      phu = `sao kê chốt ${dm(h.chot)} · hạn ${dm(h.han)} (${con})`
+        + (h.chuaChot > 0 ? ` · chưa chốt ${formatMoney(h.chuaChot)} đ, kỳ sau trả` : "");
+      if (h.conNgay <= 3) lop = "hn-han-gan";
+    }
+    html += hangHienTai(`Cần trả thẻ ${h.ten}`, phu, -h.daChot,
+      h.daChot > 0 ? "am" : "con", "tab-btn-vi", lop);
+  });
+
   if (t.taiSanKhac) {
     html += hangHienTai(
       "Tài sản khác", tenTS.length ? tenTS.join(", ") : "ví tài sản",
@@ -2926,7 +2978,7 @@ async function napCaiDat() {
     }
     if (s.vi && typeof s.vi === "object") {
       caiDatVi = { ds: Logic.danhSachVi(s.vi), soDuDau: s.vi.soDuDau || {},
-                   taiSan: s.vi.taiSan || {}, the: s.vi.the || {} };
+                   taiSan: s.vi.taiSan || {}, the: s.vi.the || {}, ky: s.vi.ky || {} };
       renderChipVi();
     }
     if (Array.isArray(s.tietKiem)) {

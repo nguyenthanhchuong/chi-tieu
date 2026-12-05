@@ -668,6 +668,64 @@ const Logic = (function () {
     return !!m[ten];
   }
 
+  // ----- Kỳ sao kê và hạn trả của thẻ -----
+  // Ngày tính bằng UTC thuần để không bị lệch múi giờ: ngày 31 của tháng 30
+  // ngày thì lùi về ngày cuối tháng (chốt ngày 31 → 28/02, 30/04...).
+  function msNgayThang_(nam, thang0, ngay) {
+    const d = new Date(Date.UTC(nam, thang0, 1));
+    const n = d.getUTCFullYear(), t = d.getUTCMonth();
+    const cuoi = new Date(Date.UTC(n, t + 1, 0)).getUTCDate();
+    return Date.UTC(n, t, Math.min(ngay, cuoi));
+  }
+  function keyTuMs_(ms) {
+    const d = new Date(ms);
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+  }
+  function msTuKey_(k) {
+    const p = String(k).split("-").map(Number);
+    return Date.UTC(p[0], p[1] - 1, p[2]);
+  }
+
+  // Kỳ sao kê gần nhất ĐÃ chốt tính đến hôm nay, và hạn trả của kỳ đó.
+  // Hạn trả là lần đầu tiên ngày "han" xuất hiện SAU ngày chốt.
+  function kyTheGanNhat(chot, han, homNayKey) {
+    const hn = msTuKey_(homNayKey);
+    const d = new Date(hn);
+    const nam = d.getUTCFullYear(), th = d.getUTCMonth();
+    let c = msNgayThang_(nam, th, chot);
+    if (c > hn) c = msNgayThang_(nam, th - 1, chot);
+    const dc = new Date(c);
+    let h = msNgayThang_(dc.getUTCFullYear(), dc.getUTCMonth(), han);
+    if (h <= c) h = msNgayThang_(dc.getUTCFullYear(), dc.getUTCMonth() + 1, han);
+    return { chot: keyTuMs_(c), han: keyTuMs_(h), conNgay: Math.round((h - hn) / 86400000) };
+  }
+
+  // Với mỗi ví thẻ đã khai báo ngày chốt và hạn trả: nợ hiện tại tách thành
+  //   daChot   = phần thuộc sao kê đã chốt, phải trả đúng hạn
+  //   chuaChot = phần quẹt SAU ngày chốt, kỳ sau mới trả
+  // Cách tính: quẹt sau ngày chốt chỉ làm nợ tăng, còn trả tiền thì trừ vào sao kê
+  // trước. Nên phần sao kê còn lại = nợ hiện tại − tổng quẹt sau ngày chốt.
+  function hanThanhToanThe(khoan, caiDatVi, homNayKey) {
+    const ky = (caiDatVi && caiDatVi.ky) || {};
+    const ds = khoan || [];
+    const hienTai = soDuCacVi(ds, caiDatVi).vi;
+    const kq = [];
+    Object.keys(ky).forEach(ten => {
+      if (!laViThe(caiDatVi, ten)) return;
+      const c = Number(ky[ten] && ky[ten].chot), h = Number(ky[ten] && ky[ten].han);
+      if (!(c >= 1 && c <= 31 && h >= 1 && h <= 31)) return;
+      const k = kyTheGanNhat(c, h, homNayKey);
+      const noHienTai = hienTai[ten] ? Math.max(0, -hienTai[ten].con) : 0;
+      const sau = ds.filter(e => String((e && e.date) || "") > k.chot);
+      const o = soDuCacVi(sau, caiDatVi).vi[ten];
+      const chiSau = o ? o.chi : 0;
+      const daChot = Math.min(noHienTai, Math.max(0, noHienTai - chiSau));
+      kq.push({ ten, chot: k.chot, han: k.han, conNgay: k.conNgay,
+                noHienTai, daChot, chuaChot: noHienTai - daChot });
+    });
+    return kq;
+  }
+
   // Số dư từng ví = số dư đầu + thu vào − chi ra + chuyển đến − chuyển đi.
   // Cộng dồn từ đầu sổ, không theo tháng: ví là số dư thực tại một thời điểm.
   // Khoản chuyển LỌ không đụng tới ví (tiền vẫn nằm nguyên chỗ cũ).
@@ -1218,7 +1276,7 @@ const Logic = (function () {
     LOAI_NO, laKhoanNo, noLamTienRa, soDuNo, tomTatNo,
     NGUONG_SAP_DAO_HAN, themThang, ngayDaoHan, soNgayConLai,
     laiDuKien, trangThaiTietKiem, tomTatTietKiem, tinhHinhHienTai,
-    VI_MAC_DINH, danhSachVi, soDuCacVi, kiemTraChuyenVi, laViTaiSan, laViThe,
+    VI_MAC_DINH, danhSachVi, soDuCacVi, kiemTraChuyenVi, laViTaiSan, laViThe, hanThanhToanThe, kyTheGanNhat,
     khoangKy, nhanKy, trongKhoang, tongHopKy, friendlyError,
     // Sáu chiếc lọ
     LOS, LO_MAC_DINH_NHAN_DU, timLo, tiLeMacDinh, doanLo,
